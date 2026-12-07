@@ -11,67 +11,51 @@ permissions:
 
 jobs:
   build:
-    name: Build RIVO ISLAND
     runs-on: ubuntu-latest
     timeout-minutes: 45
 
-    env:
-      ANDROID_HOME: /usr/local/lib/android/sdk
-      ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
-
     steps:
-      - name: Checkout repository
+      - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Setup Java 17
+      - name: Setup Java
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
 
-      - name: Install Android SDK packages
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          cmdline-tools-version: 'latest'
+          packages: ''
+
+      - name: Install Android packages
         run: |
-          SDKMANAGER="$ANDROID_HOME/cmdline-tools/16.0/bin/sdkmanager"
+          SDKMANAGER=$(find "$ANDROID_HOME/cmdline-tools" -name sdkmanager -type f | head -n 1)
+          echo "Using: $SDKMANAGER"
+          yes | "$SDKMANAGER" --licenses || true
+          "$SDKMANAGER" "platforms;android-34" "build-tools;34.0.0"
 
-          if [ ! -f "$SDKMANAGER" ]; then
-            echo "sdkmanager not found"
-            exit 1
-          fi
-
-          "$SDKMANAGER" --licenses <<< "$(printf 'y\n%.0s' {1..100})"
-
-          "$SDKMANAGER" --install \
-            "platforms;android-34" \
-            "build-tools;34.0.0"
-
-      - name: Setup Gradle 8.7
+      - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.7'
 
-      - name: Extract project ZIP
+      - name: Extract ZIP
         run: |
           mkdir extracted
-
           unzip -q "RivoIsland-Android-Project (1).zip" -d extracted
-
-          SETTINGS_FILE=$(find extracted -name settings.gradle.kts -print -quit)
-
-          if [ -z "$SETTINGS_FILE" ]; then
-            echo "ERROR: settings.gradle.kts not found"
+          SETTINGS=$(find extracted -name settings.gradle.kts -print -quit)
+          if [ -z "$SETTINGS" ]; then
+            echo "Gradle project not found"
             exit 1
           fi
+          echo "PROJECT_DIR=$(dirname "$SETTINGS")" >> "$GITHUB_ENV"
 
-          PROJECT_DIR="${SETTINGS_FILE%/*}"
-
-          echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
-
-          echo "Project directory: $PROJECT_DIR"
-
-      - name: Build Debug APK
+      - name: Build APK
         run: |
           cd "$PROJECT_DIR"
-
           gradle --no-daemon --stacktrace :app:assembleDebug
 
       - name: Upload APK
@@ -80,4 +64,3 @@ jobs:
           name: RIVO-ISLAND-APK
           path: ${{ env.PROJECT_DIR }}/app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
-          retention-days: 14
